@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChennaiEats — Find & Ride</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root {
+  --bg:#0b0b0e;--bg2:#13131a;--bg3:#1c1c26;--card:#16161f;
+  --border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);
+  --accent:#ff4d1a;--accent2:#ff7a45;--gold:#f0c040;--teal:#00d4a8;
+  --text:#ede9e3;--text2:#9a968f;--text3:#605d58;--rapido:#ffe234;
+  --r:12px;--r-sm:8px;
+  --glass:rgba(11,11,14,0.78);--glass2:rgba(11,11,14,0.95);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text)}
+
+/* MAP fills entire screen */
+#map{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;}
+
+/* SIDEBAR — glass panel floating left */
+.sidebar{
+  position:fixed;top:0;left:0;bottom:0;width:356px;
+  background:var(--glass2);
+  backdrop-filter:blur(22px) saturate(1.5);
+  -webkit-backdrop-filter:blur(22px) saturate(1.5);
+  border-right:1px solid var(--border2);
+  display:flex;flex-direction:column;
+  overflow:hidden;z-index:200;
+}
+
+/* TOP FLOATING BAR (map area) */
+.top-bar{
+  position:fixed;top:14px;left:372px;right:14px;z-index:300;
+  display:flex;gap:8px;align-items:center;pointer-events:none;
+}
+.top-bar>*{pointer-events:auto;}
+.map-pill{
+  background:var(--glass);backdrop-filter:blur(16px);
+  border:1px solid var(--border2);border-radius:30px;
+  padding:8px 16px;display:flex;align-items:center;gap:8px;
+  font-size:12px;color:var(--text2);white-space:nowrap;
+}
+.map-pill strong{color:var(--text);font-weight:500;}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--teal);flex-shrink:0;
+  animation:livepulse 2s infinite;}
+@keyframes livepulse{0%,100%{box-shadow:0 0 0 3px rgba(0,212,168,0.2)}50%{box-shadow:0 0 0 7px rgba(0,212,168,0.06)}}
+.spacer{flex:1;}
+.tile-btns{
+  display:flex;gap:4px;background:var(--glass);backdrop-filter:blur(16px);
+  border:1px solid var(--border2);border-radius:10px;padding:5px;
+}
+.tile-btn{
+  padding:5px 10px;border-radius:7px;border:1px solid transparent;
+  background:transparent;color:var(--text2);font-size:11px;font-weight:500;
+  font-family:'DM Sans',sans-serif;cursor:pointer;transition:all 0.16s;white-space:nowrap;
+}
+.tile-btn.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+.tile-btn:hover:not(.active){color:var(--text);border-color:var(--border2);}
+
+/* MAP CONTROLS right side */
+.map-ctrl{
+  position:fixed;right:14px;top:50%;transform:translateY(-50%);
+  z-index:300;display:flex;flex-direction:column;gap:7px;
+}
+.mc{
+  width:36px;height:36px;background:var(--glass);backdrop-filter:blur(16px);
+  border:1px solid var(--border2);border-radius:9px;
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;font-size:17px;color:var(--text2);transition:all 0.16s;
+}
+.mc:hover{border-color:var(--accent);color:var(--accent);}
+.mc.heat-on{color:var(--accent);border-color:var(--accent);}
+
+/* BOTTOM STATS */
+.bot-stats{
+  position:fixed;bottom:16px;left:50%;
+  transform:translateX(-50%) translateX(178px);
+  z-index:300;display:flex;gap:7px;
+}
+.bstat{
+  background:var(--glass);backdrop-filter:blur(16px);
+  border:1px solid var(--border2);border-radius:10px;
+  padding:7px 13px;text-align:center;
+}
+.bstat-v{font-size:15px;font-weight:600;color:var(--text);}
+.bstat-l{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:1px;}
+
+/* ZONE LEGEND */
+.leg{
+  position:fixed;bottom:16px;right:14px;z-index:300;
+  background:var(--glass);backdrop-filter:blur(16px);
+  border:1px solid var(--border2);border-radius:10px;padding:9px 12px;
+}
+.leg-t{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:1.2px;margin-bottom:6px;}
+.leg-row{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--text2);margin-bottom:3px;}
+.leg-row:last-child{margin-bottom:0;}
+.lsw{width:8px;height:8px;border-radius:2px;flex-shrink:0;}
+
+/* ── SIDEBAR HEADER ── */
+.s-head{padding:18px 16px 12px;border-bottom:1px solid var(--border);flex-shrink:0;}
+.logo{display:flex;align-items:center;gap:10px;margin-bottom:13px;}
+.logo-mark{
+  width:36px;height:36px;border-radius:10px;flex-shrink:0;
+  background:linear-gradient(135deg,#ff4d1a 0%,#ff8c45 100%);
+  display:flex;align-items:center;justify-content:center;font-size:19px;
+  box-shadow:0 4px 14px rgba(255,77,26,0.38);
+}
+.logo-text{font-family:'DM Serif Display',serif;font-size:21px;letter-spacing:-0.3px;}
+.logo-text em{color:var(--accent);font-style:normal;}
+.logo-sub{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:1.8px;margin-top:1px;}
+.sw{position:relative;}
+.sw input{
+  width:100%;background:var(--bg3);border:1px solid var(--border);
+  border-radius:var(--r-sm);padding:9px 12px 9px 34px;
+  color:var(--text);font-family:'DM Sans',sans-serif;font-size:12px;
+  outline:none;transition:border-color 0.18s;
+}
+.sw input:focus{border-color:var(--accent);}
+.sw input::placeholder{color:var(--text3);}
+.si{position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--text3);pointer-events:none;}
+
+/* ── ZONE ROW ── */
+.zrow{display:flex;align-items:center;gap:7px;padding:9px 16px;border-bottom:1px solid var(--border);flex-shrink:0;}
+.zlbl{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:1.2px;white-space:nowrap;}
+.zsel{
+  flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:6px;
+  padding:5px 8px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:11px;
+  outline:none;cursor:pointer;
+}
+.zsel option{background:var(--bg3);}
+.ibtn{
+  width:28px;height:28px;background:var(--bg3);border:1px solid var(--border);
+  border-radius:6px;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;font-size:13px;flex-shrink:0;transition:all 0.16s;color:var(--text2);
+}
+.ibtn:hover{border-color:var(--teal);color:var(--teal);}
+
+/* ── PILLS ── */
+.pw{padding:8px 16px;border-bottom:1px solid var(--border);flex-shrink:0;}
+.pills{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;}
+.pills::-webkit-scrollbar{display:none;}
+.pill{
+  flex-shrink:0;padding:4px 10px;border-radius:30px;
+  border:1px solid var(--border2);background:transparent;
+  color:var(--text2);font-size:10px;font-family:'DM Sans',sans-serif;
+  cursor:pointer;transition:all 0.15s;white-space:nowrap;
+}
+.pill:hover{border-color:var(--accent);color:var(--accent);}
+.pill.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+
+/* ── RESULTS BAR ── */
+.rbar{display:flex;align-items:center;justify-content:space-between;padding:8px 16px 5px;flex-shrink:0;}
+.rcnt{font-size:10px;color:var(--text3);}
+.rcnt strong{color:var(--text);font-weight:500;}
+.sbtn{font-size:10px;color:var(--text2);background:none;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;}
+.sbtn:hover{color:var(--accent);}
+
+/* ── RESTAURANT LIST ── */
+.rlist{flex:1;overflow-y:auto;padding:0 8px 8px;scrollbar-width:thin;scrollbar-color:var(--border) transparent;}
+.rlist::-webkit-scrollbar{width:3px;}
+.rlist::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+
+.rcard{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:var(--r);padding:11px;margin-bottom:6px;
+  cursor:pointer;transition:all 0.17s;position:relative;overflow:hidden;
+}
+.rcard::after{
+  content:'';position:absolute;left:0;top:0;bottom:0;width:3px;
+  background:transparent;transition:background 0.17s;border-radius:3px 0 0 3px;
+}
+.rcard:hover{border-color:rgba(255,255,255,0.14);transform:translateX(2px);}
+.rcard:hover::after,.rcard.active::after{background:var(--accent);}
+.rcard.active{border-color:rgba(255,77,26,0.35);background:#181210;}
+
+.ctop{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:5px;}
+.cname{font-family:'DM Serif Display',serif;font-size:14px;line-height:1.2;display:flex;align-items:center;gap:5px;}
+.cico{font-size:14px;}
+.vb{padding:2px 6px;border-radius:20px;font-size:9px;font-weight:600;flex-shrink:0;}
+.vb.veg{background:rgba(0,212,168,0.1);color:var(--teal);border:1px solid rgba(0,212,168,0.22);}
+.vb.nonveg{background:rgba(255,77,26,0.09);color:var(--accent2);border:1px solid rgba(255,77,26,0.18);}
+.vb.both{background:rgba(240,192,64,0.09);color:var(--gold);border:1px solid rgba(240,192,64,0.18);}
+
+.cmeta{display:flex;align-items:center;gap:6px;margin-bottom:5px;}
+.ctag{font-size:9px;color:var(--text3);background:var(--bg3);padding:2px 6px;border-radius:4px;}
+.crat{font-size:10px;font-weight:600;color:var(--gold);}
+.cpri{font-size:10px;color:var(--text2);}
+.cadr{font-size:10px;color:var(--text3);margin-bottom:7px;line-height:1.4;}
+.cfoot{display:flex;align-items:center;justify-content:space-between;}
+.cdist{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--text2);}
+.ddot{width:5px;height:5px;border-radius:50%;background:var(--teal);}
+.rbtn{
+  display:flex;align-items:center;gap:3px;padding:4px 9px;
+  background:var(--rapido);border:none;border-radius:5px;
+  color:#111;font-size:10px;font-weight:700;font-family:'DM Sans',sans-serif;
+  cursor:pointer;transition:all 0.15s;
+}
+.rbtn:hover{background:#ffe966;transform:scale(1.04);}
+
+/* ── POPUP ── */
+.leaflet-popup-content-wrapper{
+  background:rgba(11,11,14,0.97)!important;
+  border:1px solid rgba(255,255,255,0.14)!important;
+  border-radius:12px!important;
+  box-shadow:0 10px 44px rgba(0,0,0,0.8)!important;
+  color:var(--text)!important;
+}
+.leaflet-popup-tip{background:rgba(11,11,14,0.97)!important;}
+.leaflet-popup-content{margin:12px 14px!important;font-family:'DM Sans',sans-serif!important;}
+.pun{font-family:'DM Serif Display',serif;font-size:14px;margin-bottom:3px;}
+.pum{font-size:10px;color:#9a968f;margin-bottom:8px;}
+.pub{display:flex;gap:5px;}
+.pubtn{padding:4px 10px;border-radius:6px;font-size:10px;font-weight:600;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;}
+.pubtn-d{background:rgba(255,255,255,0.08);color:#ede9e3;border:1px solid rgba(255,255,255,0.12);}
+.pubtn-d:hover{border-color:var(--accent);color:var(--accent);}
+.pubtn-r{background:var(--rapido);color:#111;}
+.pubtn-r:hover{background:#ffe966;}
+
+/* ── MARKERS ── */
+.pin{width:32px;height:40px;position:relative;}
+.pinb{
+  width:32px;height:32px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+  display:flex;align-items:center;justify-content:center;
+  border:1.5px solid rgba(255,255,255,0.2);
+  box-shadow:0 4px 12px rgba(0,0,0,0.55);
+}
+.pinb span{transform:rotate(45deg);font-size:14px;line-height:1;}
+.pinb.veg{background:linear-gradient(135deg,#00d4a8,#009e7e);}
+.pinb.nonveg{background:linear-gradient(135deg,#ff4d1a,#c73a10);}
+.pinb.both{background:linear-gradient(135deg,#f0c040,#c89e20);}
+.pinb.prem{background:linear-gradient(135deg,#c084ff,#8040c8);}
+.pinlbl{
+  position:absolute;left:36px;top:5px;
+  background:rgba(11,11,14,0.93);color:#ede9e3;
+  padding:2px 7px;border-radius:5px;font-size:9px;
+  white-space:nowrap;border:1px solid rgba(255,255,255,0.1);
+  pointer-events:none;opacity:0;transition:opacity 0.15s;
+  font-family:'DM Sans',sans-serif;
+}
+.udot{
+  width:13px;height:13px;border-radius:50%;background:#4a9eff;
+  border:2px solid #fff;
+  box-shadow:0 0 0 5px rgba(74,158,255,0.22),0 0 0 10px rgba(74,158,255,0.07);
+}
+
+/* ── DETAIL PANEL ── */
+.dp{
+  position:fixed;bottom:0;left:356px;right:0;
+  background:var(--glass2);backdrop-filter:blur(24px);
+  border-top:1px solid var(--border2);border-radius:18px 18px 0 0;
+  z-index:400;padding:0;
+  transform:translateY(100%);
+  transition:transform 0.36s cubic-bezier(0.4,0,0.2,1);
+  max-height:68vh;overflow-y:auto;
+}
+.dp.open{transform:translateY(0);}
+.dp-inner{padding:18px 22px 28px;}
+.dp-handle{width:34px;height:3px;background:var(--border2);border-radius:2px;margin:12px auto 0;}
+.dp-x{
+  position:absolute;top:14px;right:16px;background:var(--bg3);border:none;
+  color:var(--text2);width:26px;height:26px;border-radius:50%;cursor:pointer;
+  font-size:15px;display:flex;align-items:center;justify-content:center;
+}
+.dp-x:hover{color:var(--text);}
+.dpname{font-family:'DM Serif Display',serif;font-size:24px;margin-bottom:2px;}
+.dpsub{font-size:11px;color:var(--text3);margin-bottom:14px;}
+
+.dpstats{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;}
+.dpst{background:var(--bg3);border-radius:9px;padding:9px 12px;text-align:center;flex:1;min-width:60px;}
+.dpst-v{font-size:16px;font-weight:600;}
+.dpst-l{font-size:8px;color:var(--text3);text-transform:uppercase;letter-spacing:0.8px;margin-top:1px;}
+
+.dps{margin-bottom:14px;}
+.dpst2{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:1.2px;margin-bottom:7px;}
+
+.tbox{background:var(--bg3);border-radius:9px;padding:13px;margin-bottom:14px;}
+.tmodes{display:flex;gap:7px;margin:9px 0;}
+.tmode{flex:1;background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:7px;text-align:center;cursor:pointer;transition:all 0.14s;}
+.tmode.active{border-color:var(--rapido);background:rgba(255,226,52,0.07);}
+.tmi{font-size:16px;margin-bottom:1px;}
+.tmn{font-size:8px;color:var(--text3);}
+.tmt{font-size:11px;font-weight:600;}
+.rfull{
+  width:100%;padding:10px;background:var(--rapido);border:none;border-radius:8px;
+  color:#111;font-size:12px;font-weight:700;font-family:'DM Sans',sans-serif;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:all 0.17s;
+}
+.rfull:hover{background:#ffe966;transform:translateY(-1px);}
+
+.mlist{display:flex;flex-direction:column;}
+.mrow{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:11px;}
+.mrow:last-child{border:none;}
+.mpr{font-weight:500;color:var(--accent2);}
+.igrid{display:grid;grid-template-columns:1fr 1fr;gap:5px;}
+.iitem{font-size:10px;color:var(--text2);line-height:1.5;}
+.iitem strong{color:var(--text);font-weight:500;}
+
+/* Zoom control */
+.leaflet-control-zoom{border:none!important;border-radius:10px!important;overflow:hidden;box-shadow:0 2px 16px rgba(0,0,0,0.5)!important;}
+.leaflet-control-zoom a{
+  background:rgba(11,11,14,0.88)!important;backdrop-filter:blur(12px)!important;
+  color:#9a968f!important;border:1px solid rgba(255,255,255,0.1)!important;
+  width:32px!important;height:32px!important;line-height:32px!important;font-size:17px!important;
+}
+.leaflet-control-zoom a:hover{background:var(--bg3)!important;color:var(--text)!important;}
+
+/* Toast */
+.toast{
+  position:fixed;bottom:72px;left:50%;
+  transform:translateX(-50%) translateX(178px) translateY(60px);
+  background:var(--bg2);border:1px solid var(--border2);
+  border-radius:30px;padding:8px 16px;font-size:11px;color:var(--text);
+  z-index:9999;transition:transform 0.28s;pointer-events:none;
+  box-shadow:0 4px 20px rgba(0,0,0,0.45);
+}
+.toast.show{transform:translateX(-50%) translateX(178px) translateY(0);}
+
+/* zone tooltip */
+.zone-tip{
+  background:rgba(11,11,14,0.88)!important;border:1px solid rgba(255,255,255,0.1)!important;
+  border-radius:6px!important;color:#9a968f!important;
+  font-family:'DM Sans',sans-serif!important;font-size:10px!important;
+  padding:4px 8px!important;box-shadow:none!important;
+}
+.zone-tip::before{display:none!important;}
+
+@media(max-width:680px){
+  .sidebar{width:100vw;height:48vh;top:auto;bottom:0;border-right:none;border-top:1px solid var(--border2);}
+  .top-bar{left:10px;right:10px;}
+  .dp{left:0;}
+  .bot-stats{left:10px;transform:translateY(0);bottom:calc(48vh + 10px);}
+  .leg{right:8px;bottom:calc(48vh + 10px);}
+  .map-ctrl{right:8px;}
+  .toast{transform:translateX(-50%) translateY(60px);}
+  .toast.show{transform:translateX(-50%) translateY(0);}
+}
+</style>
+</head>
+<body>
+
+<!-- FULL-SCREEN MAP -->
+<div id="map"></div>
+
+<!-- FLOATING TOP BAR -->
+<div class="top-bar">
+  <div class="map-pill">
+    <div class="live-dot"></div>
+    Chennai City · <strong id="stat-area">All zones</strong>
+  </div>
+  <div class="spacer"></div>
+  <div class="tile-btns">
+    <button class="tile-btn active" id="btn-roads" onclick="setLayer('roads')">🛣️ Roads</button>
+    <button class="tile-btn" id="btn-satellite" onclick="setLayer('satellite')">🛰️ Satellite</button>
+    <button class="tile-btn" id="btn-topo" onclick="setLayer('topo')">🏔️ Terrain</button>
+  </div>
+</div>
+
+<!-- MAP CONTROLS -->
+<div class="map-ctrl">
+  <div class="mc" title="Fit Chennai" onclick="fitChennai()">🗺️</div>
+  <div class="mc" title="My location" onclick="locateMe()">📍</div>
+  <div class="mc" id="hmc" title="Toggle glow" onclick="toggleHeat()">🔥</div>
+</div>
+
+<!-- ZONE LEGEND -->
+<div class="leg">
+  <div class="leg-t">Zones</div>
+  <div class="leg-row"><div class="lsw" style="background:#00d4a8"></div>T. Nagar · Mylapore</div>
+  <div class="leg-row"><div class="lsw" style="background:#5a78ff"></div>Anna Nagar · Egmore</div>
+  <div class="leg-row"><div class="lsw" style="background:#ff4d1a"></div>Adyar · Velachery</div>
+  <div class="leg-row"><div class="lsw" style="background:#f0c040"></div>Nungambakkam</div>
+  <div class="leg-row"><div class="lsw" style="background:#b464ff"></div>Guindy · Porur</div>
+  <div class="leg-row" style="margin-top:5px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.08);gap:3px;">
+    <div class="lsw" style="background:#00d4a8;border-radius:50%"></div><span style="margin-right:4px">Veg</span>
+    <div class="lsw" style="background:#ff4d1a;border-radius:50%"></div><span style="margin-right:4px">Non-veg</span>
+    <div class="lsw" style="background:#f0c040;border-radius:50%"></div>Both
+  </div>
+</div>
+
+<!-- BOTTOM STATS -->
+<div class="bot-stats">
+  <div class="bstat"><div class="bstat-v" id="ms-count">32</div><div class="bstat-l">Restaurants</div></div>
+  <div class="bstat"><div class="bstat-v">⚡</div><div class="bstat-l">Rapido Ready</div></div>
+</div>
+
+<!-- SIDEBAR -->
+<div class="sidebar">
+  <div class="s-head">
+    <div class="logo">
+      <div class="logo-mark">🍛</div>
+      <div>
+        <div class="logo-text">Chennai<em>Eats</em></div>
+        <div class="logo-sub">Find · Eat · Ride</div>
+      </div>
+    </div>
+    <div class="sw">
+      <span class="si">🔍</span>
+      <input type="text" id="searchInput" placeholder="Search name, cuisine, area…">
+    </div>
+  </div>
+
+  <div class="zrow">
+    <span class="zlbl">Area</span>
+    <select class="zsel" id="zoneSelect">
+      <option value="all">All Chennai</option>
+      <option>T. Nagar</option><option>Anna Nagar</option><option>Adyar</option>
+      <option>Mylapore</option><option>Velachery</option><option>Egmore</option>
+      <option>Nungambakkam</option><option>Guindy</option><option>Porur</option>
+    </select>
+    <div class="ibtn" onclick="locateMe()">📍</div>
+  </div>
+
+  <div class="pw">
+    <div class="pills" id="filterPills">
+      <button class="pill active" data-filter="all">All</button>
+      <button class="pill" data-filter="South Indian">South Indian</button>
+      <button class="pill" data-filter="Biryani">Biryani</button>
+      <button class="pill" data-filter="North Indian">North Indian</button>
+      <button class="pill" data-filter="Chinese">Chinese</button>
+      <button class="pill" data-filter="Seafood">Seafood</button>
+      <button class="pill" data-filter="Street Food">Street Food</button>
+      <button class="pill" data-filter="Desserts">Desserts</button>
+      <button class="pill" data-filter="veg">🌱 Veg</button>
+    </div>
+  </div>
+
+  <div class="rbar">
+    <div class="rcnt"><strong id="resultCount">32</strong> places found</div>
+    <button class="sbtn" id="sortBtn">Nearest ▾</button>
+  </div>
+
+  <div class="rlist" id="rList"></div>
+</div>
+
+<!-- DETAIL PANEL -->
+<div class="dp" id="dp">
+  <div class="dp-handle"></div>
+  <button class="dp-x" id="dpX">✕</button>
+  <div class="dp-inner" id="dpC"></div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+const R = [
+  {id:1,name:"Murugan Idli Shop",cuisine:"South Indian",area:"T. Nagar",address:"13, Usman Rd, T. Nagar",lat:13.0418,lng:80.2341,rating:4.7,price:"₹",veg:"veg",hours:"6am–11pm",phone:"044-2431 5678",spec:"Idli, Dosa, Pongal",desc:"Legendary idli shop. Pillow-soft idlis with sambar and 5 chutneys. A Chennai institution.",menu:[{n:"Idli (2 pcs)",p:"₹40"},{n:"Masala Dosa",p:"₹70"},{n:"Pongal",p:"₹60"},{n:"Filter Coffee",p:"₹25"}],icon:"🥟"},
+  {id:2,name:"Buhari Hotel",cuisine:"Biryani",area:"Anna Nagar",address:"83, Mount Rd, Anna Nagar",lat:13.0777,lng:80.2066,rating:4.5,price:"₹₹",veg:"nonveg",hours:"11am–11:30pm",phone:"044-2852 3330",spec:"Chicken Biryani, Chicken 65",desc:"A Chennai institution since 1951. Iconic mutton biryani and legendary Chicken 65.",menu:[{n:"Chicken Biryani",p:"₹200"},{n:"Mutton Biryani",p:"₹260"},{n:"Chicken 65",p:"₹180"},{n:"Tandoori",p:"₹320"}],icon:"🍚"},
+  {id:3,name:"Saravana Bhavan",cuisine:"South Indian",area:"Mylapore",address:"Luz Corner, Mylapore",lat:13.0336,lng:80.2691,rating:4.6,price:"₹",veg:"veg",hours:"7am–11pm",phone:"044-2499 1234",spec:"Mini Meals, Dosa varieties",desc:"World-famous South Indian chain. Reliable, clean, and delicious every time.",menu:[{n:"Mini Meals",p:"₹120"},{n:"Paper Roast",p:"₹85"},{n:"Ghee Pongal",p:"₹65"},{n:"Payasam",p:"₹45"}],icon:"🌿"},
+  {id:4,name:"The Rain Tree",cuisine:"North Indian",area:"Adyar",address:"636 Anna Salai, Adyar",lat:13.0067,lng:80.2568,rating:4.4,price:"₹₹₹",veg:"both",hours:"12pm–3pm, 7pm–11pm",phone:"044-6600 0101",spec:"Dum Biryani, Dal Makhni",desc:"Fine dining in a heritage building with 150-year-old rain trees.",menu:[{n:"Dal Makhni",p:"₹380"},{n:"Dum Biryani",p:"₹450"},{n:"Butter Chicken",p:"₹420"},{n:"Naan",p:"₹80"}],icon:"🌳"},
+  {id:5,name:"Anjappar Chettinad",cuisine:"South Indian",area:"Egmore",address:"Millers Rd, Egmore",lat:13.0732,lng:80.2607,rating:4.5,price:"₹₹",veg:"nonveg",hours:"11am–11pm",phone:"044-2819 2222",spec:"Chettinad Chicken, Pepper Mutton",desc:"Bold Chettinad spices. The chicken kuzhambu is unbeatable.",menu:[{n:"Chettinad Chicken",p:"₹320"},{n:"Pepper Mutton",p:"₹380"},{n:"Egg Appam",p:"₹120"},{n:"Chettinad Meals",p:"₹180"}],icon:"🌶️"},
+  {id:6,name:"Mainland China",cuisine:"Chinese",area:"Nungambakkam",address:"73 Cathedral Rd",lat:13.0560,lng:80.2494,rating:4.3,price:"₹₹₹",veg:"both",hours:"12pm–11pm",phone:"044-4219 0000",spec:"Dim Sum, Peking Duck",desc:"Upscale Chinese. Sichuan dishes are standout.",menu:[{n:"Dim Sum Platter",p:"₹480"},{n:"Kung Pao Chicken",p:"₹420"},{n:"Hot & Sour Soup",p:"₹220"},{n:"Fried Rice",p:"₹280"}],icon:"🥢"},
+  {id:7,name:"Burma Burma",cuisine:"Street Food",area:"Velachery",address:"Phoenix MarketCity, Velachery",lat:12.9815,lng:80.2189,rating:4.4,price:"₹₹",veg:"veg",hours:"11am–11pm",phone:"044-6610 6610",spec:"Khow Suey, Tea Leaf Salad",desc:"Vegetarian Burmese. Khow Suey unlike anything else in Chennai.",menu:[{n:"Khow Suey",p:"₹380"},{n:"Tea Leaf Salad",p:"₹280"},{n:"Mohinga",p:"₹320"},{n:"Lahpet",p:"₹260"}],icon:"🍜"},
+  {id:8,name:"Dakshin — ITC",cuisine:"South Indian",area:"Guindy",address:"ITC Grand Chola, Guindy",lat:13.0150,lng:80.2208,rating:4.9,price:"₹₹₹₹",veg:"both",hours:"7pm–11:30pm",phone:"044-2220 0000",spec:"Kerala Prawn, Chettinad Feast",desc:"The finest South Indian fine dining in the country.",menu:[{n:"Tasting Menu",p:"₹2800"},{n:"Kerala Prawn",p:"₹850"},{n:"Banana Leaf",p:"₹1200"},{n:"Payasam Trio",p:"₹480"}],icon:"👑"},
+  {id:9,name:"Fisherman's Wharf",cuisine:"Seafood",area:"Nungambakkam",address:"Khader Nawaz Khan Rd",lat:13.0590,lng:80.2470,rating:4.5,price:"₹₹₹",veg:"nonveg",hours:"12pm–11pm",phone:"044-2833 4567",spec:"Lobster, Grilled Fish",desc:"Best seafood in Chennai. Fresh catch daily.",menu:[{n:"Lobster Thermidor",p:"₹1800"},{n:"Grilled Pomfret",p:"₹680"},{n:"Crab Masala",p:"₹850"},{n:"Prawn Biryani",p:"₹480"}],icon:"🦞"},
+  {id:10,name:"Cream Centre",cuisine:"North Indian",area:"Adyar",address:"Adyar Signal",lat:13.0045,lng:80.2566,rating:4.1,price:"₹₹",veg:"veg",hours:"11:30am–11pm",phone:"044-2441 9999",spec:"Paneer dishes, Chaats",desc:"Vegetarian comfort food. Paneer selections and chaat counter are favourites.",menu:[{n:"Paneer Tikka",p:"₹280"},{n:"Pav Bhaji",p:"₹160"},{n:"Dahi Puri",p:"₹120"},{n:"Rajma Rice",p:"₹180"}],icon:"🧀"},
+  {id:11,name:"Nair Mess",cuisine:"Seafood",area:"Adyar",address:"LB Rd, Thiruvanmiyur",lat:12.9836,lng:80.2641,rating:4.7,price:"₹",veg:"nonveg",hours:"12pm–3pm",phone:"044-2441 3456",spec:"Fish Fry, Kerala Fish Curry",desc:"Legendary Kerala lunch mess. Arrive early — sold out fast.",menu:[{n:"Fish Curry Rice",p:"₹100"},{n:"Pearl Spot Fry",p:"₹180"},{n:"Prawn Masala",p:"₹160"},{n:"Kerala Meals",p:"₹120"}],icon:"🐟"},
+  {id:12,name:"Sri Krishna Sweets",cuisine:"Desserts",area:"T. Nagar",address:"Usman Rd, T. Nagar",lat:13.0402,lng:80.2360,rating:4.5,price:"₹",veg:"veg",hours:"8am–10pm",phone:"044-2431 0000",spec:"Mysore Pak, Palkova",desc:"The iconic Chennai sweet shop. Mysore Pak melts the moment it hits your tongue.",menu:[{n:"Mysore Pak 250g",p:"₹120"},{n:"Palkova",p:"₹80"},{n:"Kaju Katli",p:"₹160"},{n:"Ladoo",p:"₹100"}],icon:"🍮"},
+  {id:13,name:"Southern Spice — Taj",cuisine:"South Indian",area:"Nungambakkam",address:"Taj Coromandel",lat:13.0570,lng:80.2455,rating:4.8,price:"₹₹₹₹",veg:"both",hours:"12:30–3pm, 7–11:30pm",phone:"044-6600 2827",spec:"Banana Leaf, Malabar Prawn",desc:"Taj's award-winning South Indian. Banana leaf experience is exceptional.",menu:[{n:"Banana Leaf Meal",p:"₹1500"},{n:"Malabar Prawn",p:"₹950"},{n:"Chettinad Lamb",p:"₹1100"},{n:"Payasam",p:"₹350"}],icon:"🌴"},
+  {id:14,name:"Dawat",cuisine:"Biryani",area:"Mylapore",address:"TTK Rd, Alwarpet",lat:13.0380,lng:80.2590,rating:4.4,price:"₹₹",veg:"nonveg",hours:"12pm–11pm",phone:"044-2499 7777",spec:"Kacchi Gosht Biryani",desc:"Superb Lucknowi-style biryani. The kacchi gosht dum is extraordinary.",menu:[{n:"Kacchi Gosht",p:"₹350"},{n:"Chicken Dum",p:"₹260"},{n:"Seekh Kebab",p:"₹280"},{n:"Phirni",p:"₹120"}],icon:"🫕"},
+  {id:15,name:"Sangeetha Restaurant",cuisine:"South Indian",area:"Mylapore",address:"Luz, Mylapore",lat:13.0355,lng:80.2700,rating:4.3,price:"₹",veg:"veg",hours:"6:30am–10:30pm",phone:"044-2466 4567",spec:"Curd Rice, Tiffin",desc:"Chennai staple for 40 years. Curd rice with mango pickle — simple and perfect.",menu:[{n:"Curd Rice",p:"₹60"},{n:"Onion Uthappam",p:"₹65"},{n:"Poori Bhaji",p:"₹55"},{n:"Filter Coffee",p:"₹22"}],icon:"☕"},
+  {id:16,name:"Biryani Zone",cuisine:"Biryani",area:"Velachery",address:"100 Feet Rd, Velachery",lat:12.9750,lng:80.2175,rating:4.3,price:"₹₹",veg:"both",hours:"11am–11pm",phone:"044-2243 8888",spec:"Ambur Biryani",desc:"Dedicated biryani specialists. Ambur-style with dalcha is the real draw.",menu:[{n:"Ambur Biryani",p:"₹200"},{n:"Chicken Biryani",p:"₹180"},{n:"Dalcha",p:"₹60"},{n:"Raita",p:"₹30"}],icon:"🍛"},
+  {id:17,name:"Copper Chimney",cuisine:"North Indian",area:"Nungambakkam",address:"Haddows Rd",lat:13.0600,lng:80.2510,rating:4.2,price:"₹₹₹",veg:"both",hours:"12pm–11pm",phone:"044-2827 3456",spec:"Tandoor, Dal Bukhara",desc:"Premium North Indian. Dal Bukhara slow-cooked overnight — superb.",menu:[{n:"Dal Bukhara",p:"₹480"},{n:"Murg Malai Kebab",p:"₹520"},{n:"Garlic Kulcha",p:"₹90"},{n:"Gulab Jamun",p:"₹120"}],icon:"🏺"},
+  {id:18,name:"Aachi Mess",cuisine:"Street Food",area:"Guindy",address:"Guindy Industrial Estate",lat:13.0067,lng:80.2093,rating:4.6,price:"₹",veg:"nonveg",hours:"7am–4pm",phone:"044-2235 1234",spec:"Mutton Kothu, Egg Meals",desc:"No-frills workers' mess. Phenomenal home-style cooking, sold out by 1pm.",menu:[{n:"Mutton Kothu",p:"₹120"},{n:"Egg Meals",p:"₹80"},{n:"Fish Curry Rice",p:"₹90"},{n:"Rasam",p:"₹20"}],icon:"🍽️"},
+  {id:19,name:"Hotel Palmgrove",cuisine:"South Indian",area:"Mylapore",address:"Kodambakkam High Rd",lat:13.0540,lng:80.2480,rating:4.3,price:"₹",veg:"both",hours:"7am–10pm",phone:"044-2812 5110",spec:"Idiyappam, Coconut Milk",desc:"Old-school Chennai hotel. Idiyappam with coconut milk is divine.",menu:[{n:"Idiyappam Set",p:"₹60"},{n:"Poori Masala",p:"₹55"},{n:"Veg Meals",p:"₹110"},{n:"Chicken Curry",p:"₹160"}],icon:"🥥"},
+  {id:20,name:"Kaaraikudi",cuisine:"South Indian",area:"T. Nagar",address:"Pondy Bazaar, T. Nagar",lat:13.0390,lng:80.2320,rating:4.4,price:"₹₹",veg:"nonveg",hours:"11am–11pm",phone:"044-2814 6789",spec:"Chettinad Mutton, Egg Curry",desc:"Authentic Chettinad in T. Nagar. Mutton kola urundai is legendary.",menu:[{n:"Mutton Kola",p:"₹320"},{n:"Chicken Chettinad",p:"₹280"},{n:"Egg Gravy",p:"₹180"},{n:"Appam",p:"₹40"}],icon:"🍳"},
+  {id:21,name:"Benjarong",cuisine:"Chinese",area:"Adyar",address:"ECR, Adyar",lat:13.0020,lng:80.2550,rating:4.4,price:"₹₹₹",veg:"both",hours:"12pm–10:30pm",phone:"044-2441 8888",spec:"Thai, Tom Yum",desc:"Excellent Thai cuisine. Tom Yum and green curry as good as Bangkok.",menu:[{n:"Tom Yum Soup",p:"₹320"},{n:"Green Curry",p:"₹380"},{n:"Pad Thai",p:"₹320"},{n:"Mango Sticky Rice",p:"₹220"}],icon:"🍲"},
+  {id:22,name:"Bombay Brasserie",cuisine:"North Indian",area:"Porur",address:"Porur Junction, GST Rd",lat:13.0362,lng:80.1563,rating:4.0,price:"₹₹",veg:"both",hours:"11am–11pm",phone:"044-2482 5678",spec:"Mumbai Street Food",desc:"Authentic Mumbai street food. Pav bhaji and vada pav are the real deal.",menu:[{n:"Pav Bhaji",p:"₹120"},{n:"Vada Pav",p:"₹40"},{n:"Bhel Puri",p:"₹80"},{n:"Kulfi Falooda",p:"₹140"}],icon:"🏙️"},
+  {id:23,name:"Namma Veedu Mess",cuisine:"South Indian",area:"Porur",address:"Porur Main Rd",lat:13.0390,lng:80.1590,rating:4.3,price:"₹",veg:"nonveg",hours:"11am–3pm",phone:"044-2482 1234",spec:"Home Meals, Mutton Curry",desc:"Beloved family-run mess. Mutton gravy and rasam made fresh daily.",menu:[{n:"Mutton Meals",p:"₹130"},{n:"Chicken Curry Rice",p:"₹110"},{n:"Curd Rice",p:"₹60"},{n:"Rasam",p:"₹15"}],icon:"🏠"},
+  {id:24,name:"French Loaf",cuisine:"Desserts",area:"Adyar",address:"Adyar, Chennai",lat:13.0010,lng:80.2560,rating:4.1,price:"₹",veg:"veg",hours:"8am–10pm",phone:"044-2441 2233",spec:"Croissants, Cakes",desc:"Chennai's favourite bakery. Fresh croissants every morning.",menu:[{n:"Butter Croissant",p:"₹65"},{n:"Chocolate Cake",p:"₹280"},{n:"Baguette",p:"₹55"},{n:"Cappuccino",p:"₹90"}],icon:"🥐"},
+  {id:25,name:"Chettinadu Mess",cuisine:"South Indian",area:"Egmore",address:"Whannels Rd, Egmore",lat:13.0720,lng:80.2590,rating:4.6,price:"₹",veg:"nonveg",hours:"12pm–3pm",phone:"044-2819 5555",spec:"Chettinad Meals",desc:"Tiny but mighty. Decades-old family recipes — the vellai kurma is extraordinary.",menu:[{n:"Chettinad Meals",p:"₹120"},{n:"Vellai Kurma",p:"₹80"},{n:"Chicken Gravy",p:"₹140"},{n:"Solam Koozh",p:"₹30"}],icon:"🫙"},
+  {id:26,name:"Khyber",cuisine:"North Indian",area:"Egmore",address:"Mount Rd, Egmore",lat:13.0665,lng:80.2596,rating:4.3,price:"₹₹",veg:"both",hours:"12pm–11pm",phone:"044-2852 4444",spec:"Frontier Cuisine, Kebabs",desc:"North Indian frontier cuisine. Kebab platter and naan basket are staples.",menu:[{n:"Mixed Kebab Platter",p:"₹480"},{n:"Rogan Josh",p:"₹340"},{n:"Butter Naan",p:"₹60"},{n:"Firni",p:"₹140"}],icon:"🔥"},
+  {id:27,name:"Vasantha Bhavan",cuisine:"South Indian",area:"Velachery",address:"Velachery Main Rd",lat:12.9780,lng:80.2200,rating:4.1,price:"₹",veg:"veg",hours:"6:30am–10pm",phone:"044-2243 5678",spec:"Tiffin, Meals",desc:"Reliable neighbourhood tiffin centre. Dosai and vada every morning.",menu:[{n:"Dosai",p:"₹45"},{n:"Medu Vada",p:"₹35"},{n:"Sambar Rice",p:"₹70"},{n:"Payasam",p:"₹40"}],icon:"🌅"},
+  {id:28,name:"Kream Korner",cuisine:"Desserts",area:"T. Nagar",address:"G.N. Chetty Rd, T. Nagar",lat:13.0430,lng:80.2370,rating:4.2,price:"₹",veg:"veg",hours:"11am–11pm",phone:"044-2431 3344",spec:"Ice Cream, Falooda",desc:"Old-school ice cream parlour. Rose milk falooda is iconic.",menu:[{n:"Rose Falooda",p:"₹80"},{n:"Dry Fruit Sundae",p:"₹120"},{n:"Ice Cream",p:"₹60"},{n:"Fruit Salad",p:"₹90"}],icon:"🍦"},
+  {id:29,name:"Le Cordon Bleu Café",cuisine:"North Indian",area:"Egmore",address:"Pantheon Rd, Egmore",lat:13.0700,lng:80.2580,rating:4.2,price:"₹₹₹",veg:"both",hours:"12pm–10:30pm",phone:"044-2819 8888",spec:"Continental, Indian Fusion",desc:"Stylish café with fusion fare. Perfect for a business lunch.",menu:[{n:"Pasta Arabiatta",p:"₹280"},{n:"Chicken Tikka Pizza",p:"₹380"},{n:"Tiramisu",p:"₹220"},{n:"Espresso",p:"₹80"}],icon:"☕"},
+  {id:30,name:"Pappa Roti",cuisine:"Desserts",area:"Anna Nagar",address:"2nd Ave, Anna Nagar",lat:13.0850,lng:80.2060,rating:4.2,price:"₹₹",veg:"veg",hours:"10am–10pm",phone:"044-4351 2233",spec:"Coffee Bun, Waffles",desc:"Popular café. The coffee-glazed buns are completely addictive.",menu:[{n:"Coffee Bun",p:"₹80"},{n:"Belgian Waffle",p:"₹180"},{n:"Nutella Crepe",p:"₹160"},{n:"Milkshake",p:"₹140"}],icon:"🧇"},
+  {id:31,name:"Saravanaa Bhavan Express",cuisine:"South Indian",area:"Anna Nagar",address:"Anna Nagar West",lat:13.0870,lng:80.2088,rating:4.4,price:"₹",veg:"veg",hours:"6:30am–10:30pm",phone:"044-2615 4321",spec:"Rava Dosai, Set Dosa",desc:"Quick-service South Indian. Rava dosa with coconut chutney is breakfast perfection.",menu:[{n:"Rava Dosa",p:"₹75"},{n:"Set Dosa",p:"₹65"},{n:"Vada Sambar",p:"₹50"},{n:"Kesari",p:"₹35"}],icon:"🌄"},
+  {id:32,name:"Chili's",cuisine:"North Indian",area:"Anna Nagar",address:"City Centre Mall, Anna Nagar",lat:13.0820,lng:80.2090,rating:4.0,price:"₹₹₹",veg:"both",hours:"12pm–11pm",phone:"044-4351 9876",spec:"Burgers, Ribs, Tex-Mex",desc:"The American chain done well in Chennai. Great for groups.",menu:[{n:"Baby Back Ribs",p:"₹780"},{n:"Quesadilla",p:"₹380"},{n:"Brownie Sundae",p:"₹280"},{n:"Margarita",p:"₹380"}],icon:"🌮"}
+];
+
+const ZC = {"T. Nagar":"#00d4a8","Mylapore":"#00d4a8","Anna Nagar":"#5a78ff","Egmore":"#5a78ff","Adyar":"#ff4d1a","Velachery":"#ff4d1a","Nungambakkam":"#f0c040","Guindy":"#b464ff","Porur":"#b464ff"};
+const ZP = {
+  "T. Nagar":[[13.048,80.221],[13.048,80.245],[13.034,80.245],[13.034,80.221]],
+  "Mylapore":[[13.040,80.264],[13.040,80.279],[13.026,80.279],[13.026,80.264]],
+  "Anna Nagar":[[13.076,80.196],[13.094,80.196],[13.094,80.220],[13.076,80.220]],
+  "Adyar":[[12.995,80.247],[12.995,80.265],[13.012,80.265],[13.012,80.247]],
+  "Velachery":[[12.968,80.208],[12.968,80.232],[12.990,80.232],[12.990,80.208]],
+  "Egmore":[[13.063,80.250],[13.063,80.267],[13.080,80.267],[13.080,80.250]],
+  "Nungambakkam":[[13.048,80.238],[13.048,80.258],[13.064,80.258],[13.064,80.238]],
+  "Guindy":[[12.994,80.200],[12.994,80.220],[13.010,80.220],[13.010,80.200]],
+  "Porur":[[13.028,80.148],[13.028,80.168],[13.048,80.168],[13.048,80.148]]
+};
+
+let uLat=13.0827,uLng=80.2707,af='all',az='all',sq='',sm='nearest',sid=null;
+let mkrs={},map,tiles={},curTile='roads',heatOn=false,heatC=[],uMark;
+
+function initMap(){
+  map=L.map('map',{center:[13.0550,80.2380],zoom:13,zoomControl:false,attributionControl:true});
+  map.attributionControl.setPosition('bottomright');
+  map.attributionControl.setPrefix('');
+  L.control.zoom({position:'topright'}).addTo(map);
+
+  // Dark roads — shows all streets and road names clearly
+  tiles.roads=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    {maxZoom:19,attribution:'© OpenStreetMap © CARTO'});
+
+  // Satellite imagery
+  tiles.satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {maxZoom:19,attribution:'© Esri, Maxar'});
+
+  // Terrain
+  tiles.topo=L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_terrain/{z}/{x}/{y}{r}.png',
+    {maxZoom:18,attribution:'© Stadia © Stamen © OSM'});
+
+  tiles.roads.addTo(map);
+
+  // Zone overlays
+  Object.entries(ZP).forEach(([z,coords])=>{
+    const col=ZC[z]||'#888';
+    L.polygon(coords,{color:col,weight:1.5,opacity:0.65,fillColor:col,fillOpacity:0.07,dashArray:'5 4'})
+      .addTo(map)
+      .bindTooltip(z,{permanent:false,direction:'center',opacity:0.9,className:'zone-tip'});
+  });
+
+  // User location dot
+  const ui=L.divIcon({className:'',html:'<div class="udot"></div>',iconSize:[13,13],iconAnchor:[6,6]});
+  uMark=L.marker([uLat,uLng],{icon:ui,zIndexOffset:1000}).addTo(map);
+  uMark.bindPopup('<div style="font-family:DM Sans,sans-serif;font-size:12px;color:#ede9e3">📍 You are here</div>');
+
+  renderMarkers();
+}
+
+function setLayer(n){
+  Object.values(tiles).forEach(t=>map.removeLayer(t));
+  tiles[n].addTo(map); curTile=n;
+  document.querySelectorAll('.tile-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('btn-'+n).classList.add('active');
+}
+
+function fitChennai(){map.flyTo([13.0550,80.2380],13,{duration:1.2});}
+
+function hav(a,b,c,d){
+  const Rd=6371,dL=(c-a)*Math.PI/180,dG=(d-b)*Math.PI/180;
+  const x=Math.sin(dL/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dG/2)**2;
+  return Rd*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+function eta(d,m){const s={bike:18,auto:22,cab:28};return Math.max(1,Math.round((d/s[m])*60));}
+function dstr(d){return d<1?`${Math.round(d*1000)}m`:`${d.toFixed(1)}km`;}
+
+function filtered(){
+  return R.filter(r=>{
+    const q=sq.toLowerCase();
+    const ms=!q||r.name.toLowerCase().includes(q)||r.cuisine.toLowerCase().includes(q)||r.area.toLowerCase().includes(q);
+    const mf=af==='all'||(af==='veg'?r.veg==='veg':r.cuisine===af);
+    const mz=az==='all'||r.area===az;
+    return ms&&mf&&mz;
+  }).map(r=>({...r,dist:hav(uLat,uLng,r.lat,r.lng)}))
+    .sort((a,b)=>sm==='nearest'?a.dist-b.dist:sm==='rating'?b.rating-a.rating:a.price.length-b.price.length);
+}
+
+function renderList(){
+  const f=filtered();
+  document.getElementById('resultCount').textContent=f.length;
+  document.getElementById('ms-count').textContent=f.length;
+  document.getElementById('rList').innerHTML=f.map(r=>`
+    <div class="rcard ${sid===r.id?'active':''}" onclick="selR(${r.id})" id="c-${r.id}">
+      <div class="ctop">
+        <div class="cname"><span class="cico">${r.icon}</span>${r.name}</div>
+        <div class="vb ${r.veg}">${r.veg==='veg'?'🌱 Veg':r.veg==='nonveg'?'🍗 Non':'🍽️ Both'}</div>
+      </div>
+      <div class="cmeta"><span class="ctag">${r.cuisine}</span><span class="crat">⭐${r.rating}</span><span class="cpri">${r.price}</span></div>
+      <div class="cadr">📍${r.address}</div>
+      <div class="cfoot">
+        <div class="cdist"><div class="ddot"></div>${dstr(r.dist)} · ~${eta(r.dist,'bike')}min bike</div>
+        <button class="rbtn" onclick="bookR(event,${r.lat},${r.lng},'${r.name.replace(/'/g,"\\'")}')">⚡Rapido</button>
+      </div>
+    </div>`).join('');
+}
+
+function renderMarkers(){
+  Object.values(mkrs).forEach(m=>map.removeLayer(m));
+  mkrs={};
+  const f=filtered();
+  f.forEach(r=>{
+    const cls=r.price.length===4?'prem':r.veg==='veg'?'veg':r.veg==='nonveg'?'nonveg':'both';
+    const ic=L.divIcon({
+      className:'',
+      html:`<div class="pin"><div class="pinb ${cls}"><span>${r.icon}</span></div><div class="pinlbl">${r.name}</div></div>`,
+      iconSize:[32,40],iconAnchor:[16,40],popupAnchor:[0,-42]
+    });
+    const m=L.marker([r.lat,r.lng],{icon:ic}).addTo(map);
+    m.bindPopup(`
+      <div class="pun">${r.icon} ${r.name}</div>
+      <div class="pum">${r.cuisine} · ⭐${r.rating} · ${r.price} · ${dstr(r.dist)}</div>
+      <div class="pub">
+        <button class="pubtn pubtn-d" onclick="selR(${r.id})">Details</button>
+        <button class="pubtn pubtn-r" onclick="bookR(event,${r.lat},${r.lng},'${r.name.replace(/'/g,"\\'")}')">⚡ Rapido</button>
+      </div>`,{maxWidth:240});
+    m.on('mouseover',()=>{const e=m.getElement();if(e){const l=e.querySelector('.pinlbl');if(l)l.style.opacity='1';}});
+    m.on('mouseout',()=>{const e=m.getElement();if(e){const l=e.querySelector('.pinlbl');if(l)l.style.opacity='0';}});
+    m.on('click',()=>selR(r.id));
+    mkrs[r.id]=m;
+  });
+  if(heatOn)drawHeat(f);
+}
+
+function toggleHeat(){
+  heatOn=!heatOn;
+  document.getElementById('hmc').classList.toggle('heat-on',heatOn);
+  if(heatOn)drawHeat(filtered());
+  else{heatC.forEach(c=>map.removeLayer(c));heatC=[];}
+}
+function drawHeat(f){
+  heatC.forEach(c=>map.removeLayer(c));heatC=[];
+  f.forEach(r=>{
+    const c=L.circle([r.lat,r.lng],{radius:280,color:'transparent',
+      fillColor:r.veg==='veg'?'#00d4a8':r.veg==='nonveg'?'#ff4d1a':'#f0c040',
+      fillOpacity:0.13,weight:0}).addTo(map);
+    heatC.push(c);
+  });
+}
+
+function selR(id){
+  sid=id;
+  const r=R.find(x=>x.id===id);if(!r)return;
+  document.querySelectorAll('.rcard').forEach(c=>c.classList.remove('active'));
+  const card=document.getElementById('c-'+id);
+  if(card){card.classList.add('active');card.scrollIntoView({behavior:'smooth',block:'nearest'});}
+  map.flyTo([r.lat,r.lng],16,{duration:1.2});
+  if(mkrs[id])mkrs[id].openPopup();
+  showDp(r);
+}
+
+function showDp(r){
+  const d=hav(uLat,uLng,r.lat,r.lng);
+  document.getElementById('dpC').innerHTML=`
+    <div class="dpname">${r.icon} ${r.name}</div>
+    <div class="dpsub">${r.cuisine} · ${r.area} · ${r.price}</div>
+    <div class="dpstats">
+      <div class="dpst"><div class="dpst-v" style="color:var(--gold)">⭐${r.rating}</div><div class="dpst-l">Rating</div></div>
+      <div class="dpst"><div class="dpst-v" style="color:var(--teal)">${dstr(d)}</div><div class="dpst-l">Distance</div></div>
+      <div class="dpst"><div class="dpst-v" style="color:var(--accent2)">${r.price}</div><div class="dpst-l">Price</div></div>
+      <div class="dpst"><div class="dpst-v" style="font-size:10px">${r.hours.split(',')[0]}</div><div class="dpst-l">Hours</div></div>
+    </div>
+    <div class="dps"><div class="dpst2">About</div><div style="font-size:11px;color:var(--text2);line-height:1.6">${r.desc}</div></div>
+    <div class="tbox">
+      <div style="display:flex;align-items:center;gap:7px;margin-bottom:3px">
+        <span style="font-size:17px">⚡</span>
+        <div><div style="font-size:12px;font-weight:500">Rapido to ${r.name}</div>
+        <div style="font-size:9px;color:var(--text3)">from your location · ${dstr(d)}</div></div>
+      </div>
+      <div class="tmodes">
+        <div class="tmode active"><div class="tmi">🏍️</div><div class="tmn">Bike</div><div class="tmt">${eta(d,'bike')} min</div></div>
+        <div class="tmode"><div class="tmi">🛺</div><div class="tmn">Auto</div><div class="tmt">${eta(d,'auto')} min</div></div>
+        <div class="tmode"><div class="tmi">🚗</div><div class="tmn">Cab</div><div class="tmt">${eta(d,'cab')} min</div></div>
+      </div>
+      <button class="rfull" onclick="bookR(event,${r.lat},${r.lng},'${r.name.replace(/'/g,"\\'")}')">⚡ Book Rapido Now</button>
+    </div>
+    <div class="dps"><div class="dpst2">Menu highlights</div>
+      <div class="mlist">${r.menu.map(m=>`<div class="mrow"><span>${m.n}</span><span class="mpr">${m.p}</span></div>`).join('')}</div>
+    </div>
+    <div class="dps"><div class="dpst2">Info</div>
+      <div class="igrid">
+        <div class="iitem"><strong>📞</strong> ${r.phone}</div>
+        <div class="iitem"><strong>🕐</strong> ${r.hours}</div>
+        <div class="iitem"><strong>🌿</strong> ${r.veg==='veg'?'Vegetarian':r.veg==='nonveg'?'Non-veg':'Veg & Non-veg'}</div>
+        <div class="iitem"><strong>⭐</strong> ${r.spec}</div>
+      </div>
+    </div>`;
+  document.getElementById('dp').classList.add('open');
+}
+
+function bookR(e,lat,lng,name){
+  if(e)e.stopPropagation();
+  const deep=`rapido://book?pickup_lat=${uLat}&pickup_lng=${uLng}&drop_lat=${lat}&drop_lng=${lng}&drop_name=${encodeURIComponent(name)}`;
+  const web=`https://www.rapido.bike/?dest=${encodeURIComponent(name+', Chennai')}`;
+  const f=document.createElement('iframe');f.style.display='none';f.src=deep;document.body.appendChild(f);
+  setTimeout(()=>{document.body.removeChild(f);window.open(web,'_blank');},500);
+  showToast(`⚡ Opening Rapido → ${name}`);
+}
+
+function locateMe(){
+  if(!navigator.geolocation){showToast('Geolocation not supported');return;}
+  navigator.geolocation.getCurrentPosition(p=>{
+    uLat=p.coords.latitude;uLng=p.coords.longitude;
+    uMark.setLatLng([uLat,uLng]);
+    map.flyTo([uLat,uLng],15,{duration:1});
+    renderList();renderMarkers();showToast('📍 Location updated!');
+  },()=>showToast('📍 Could not get location'));
+}
+
+function showToast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2800);
+}
+
+document.getElementById('searchInput').addEventListener('input',e=>{sq=e.target.value;renderList();renderMarkers();});
+document.getElementById('filterPills').addEventListener('click',e=>{
+  const p=e.target.closest('.pill');if(!p)return;
+  document.querySelectorAll('.pill').forEach(x=>x.classList.remove('active'));
+  p.classList.add('active');af=p.dataset.filter;renderList();renderMarkers();
+});
+document.getElementById('zoneSelect').addEventListener('change',e=>{
+  az=e.target.value;
+  document.getElementById('stat-area').textContent=az==='all'?'All zones':az;
+  renderList();renderMarkers();
+  if(az!=='all'&&ZP[az])map.flyToBounds(L.latLngBounds(ZP[az]),{padding:[60,60],duration:1.2});
+  else fitChennai();
+});
+const sc=['nearest','rating','price'],sl=['Nearest ▾','Rating ▾','Price ▾'];let si=0;
+document.getElementById('sortBtn').addEventListener('click',()=>{si=(si+1)%3;sm=sc[si];document.getElementById('sortBtn').textContent=sl[si];renderList();});
+document.getElementById('dpX').addEventListener('click',()=>{
+  document.getElementById('dp').classList.remove('open');sid=null;
+  document.querySelectorAll('.rcard').forEach(c=>c.classList.remove('active'));
+});
+document.addEventListener('click',e=>{
+  if(e.target.closest('.tmode')){
+    document.querySelectorAll('.tmode').forEach(m=>m.classList.remove('active'));
+    e.target.closest('.tmode').classList.add('active');
+  }
+});
+
+initMap();
+renderList();
+</script>
+</body>
+</html>
